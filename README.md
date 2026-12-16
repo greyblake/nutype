@@ -215,6 +215,39 @@ The float inner types are: `f32`, `f64`.
 | `predicate`        | Custom predicate                     | `PredicateViolated`      | `predicate = \|val\| val != 50.0`   |
 | `with`             | Custom validator with a custom error | N/A                      | (see example below)                 |
 
+### `NaN` and the range validators
+
+The range validators `less`, `less_or_equal`, `greater` and `greater_or_equal` work exactly like
+Rust's `<`, `<=`, `>` and `>=` operators. Any comparison with `NaN` is `false`, so
+**`NaN` passes the range validators**. This applies to every way a value is constructed:
+`try_new`, `FromStr` (e.g. `"NaN".parse()`), `TryFrom` and `Deserialize`.
+
+If `NaN` must be rejected, add the `finite` validator. It rejects both `NaN` and infinity:
+
+```rust
+use nutype::nutype;
+
+#[nutype(
+    validate(finite, greater_or_equal = 0.0, less_or_equal = 100.0),
+    derive(Debug, PartialEq),
+)]
+struct Percentage(f64);
+
+assert!(Percentage::try_new(50.0).is_ok());
+assert_eq!(Percentage::try_new(f64::NAN), Err(PercentageError::FiniteViolated));
+
+// Without `finite`, `NaN` would be accepted:
+#[nutype(validate(greater_or_equal = 0.0, less_or_equal = 100.0))]
+struct LoosePercentage(f64);
+
+assert!(LoosePercentage::try_new(f64::NAN).is_ok());
+```
+
+Infinity, unlike `NaN`, is compared as usual: `f64::INFINITY` is rejected by `less` or
+`less_or_equal`, but accepted when only a lower bound is set.
+Also note that sanitizers like `with = |val| val.clamp(0.0, 100.0)` do not turn `NaN` into a number:
+`f64::NAN.clamp(0.0, 100.0)` is still `NaN`.
+
 ### Float derivable traits
 
 The following traits can be derived for a float-based type:
@@ -222,7 +255,7 @@ The following traits can be derived for a float-based type:
 `Into`, `From`, `TryFrom`, `Hash`, `Borrow`, `Display`, `Default`, `Serialize`, `Deserialize`.
 
 It's also possible to derive `Eq` and `Ord` if the validation rules guarantee that `NaN` is excluded.
-This can be done applying by `finite` validation. For example:
+This can be done by applying `finite` validation. For example:
 
 ```rust
 #[nutype(
